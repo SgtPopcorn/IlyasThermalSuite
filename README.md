@@ -1,4 +1,4 @@
-# M1 Thermal Stats
+# Ilya’s Thermal Suite
 
 A lightweight, native macOS hardware temperature and system statistics app built for Apple Silicon (**Apple M1 Pro** / Apple Silicon Macs) using **Swift 6 + SwiftUI + C/IOKit** — with zero external dependencies and no root/sudo privileges required.
 
@@ -28,10 +28,10 @@ chmod +x build.sh
 ./build.sh
 ```
 
-This compiles the optimized `arm64` release binary, runs `--self-test` against live hardware sensors, generates the `.icns` icon, and installs `/Applications/M1 Thermal Stats.app`.
+This compiles the optimized `arm64` release binary, runs `--self-test` against live hardware sensors, generates the `.icns` icon, and installs `/Applications/Ilya’s Thermal Suite.app`.
 
 ## CLI Self-Test
 
 ```bash
-"/Applications/M1 Thermal Stats.app/Contents/MacOS/M1ThermalStats" --self-test
+"/Applications/Ilya’s Thermal Suite.app/Contents/MacOS/IlyasThermalSuite" --self-test
 ```

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 final class TelemetryViewModel {
     private let sampler = HardwareSampler()
     private let stats = StatsEngine()
-    private let pollQueue = DispatchQueue(label: "m1thermal.poller", qos: .utility)
+    private let pollQueue = DispatchQueue(label: "ilyasthermalsuite.poller", qos: .utility)
 
     var machineInfo: MachineInfo { sampler.machineInfo }
     var latest: TelemetrySnapshot?
@@ -144,7 +144,7 @@ final class TelemetryViewModel {
     func exportCsv() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "m1-thermal-stats.csv"
+        panel.nameFieldStringValue = "ilyas-thermal-suite.csv"
         panel.title = "Export Thermal Telemetry CSV"
         if panel.runModal() == .OK, let url = panel.url {
             do {

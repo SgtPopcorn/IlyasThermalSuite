@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-struct M1ThermalStatsApp: App {
+struct IlyasThermalSuiteApp: App {
     @State private var vm = TelemetryViewModel()
     @Environment(\.openWindow) private var openWindow
 
@@ -26,7 +26,7 @@ struct M1ThermalStatsApp: App {
     }
 
     var body: some Scene {
-        Window("M1 Thermal Stats", id: "dashboard") {
+        Window("Ilya’s Thermal Suite", id: "dashboard") {
             ContentView(vm: vm)
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 1060, minHeight: 740)
@@ -55,7 +55,7 @@ struct M1ThermalStatsApp: App {
                 vm.fahrenheit.toggle()
             }
             Divider()
-            Button("Quit M1 Thermal Stats") {
+            Button("Quit Ilya’s Thermal Suite") {
                 NSApplication.shared.terminate(nil)
             }
             .keyboardShortcut("q")

@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "M1ThermalStats",
+    name: "IlyasThermalSuite",
     platforms: [
         .macOS(.v14)
     ],
@@ -17,9 +17,9 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "M1ThermalStats",
+            name: "IlyasThermalSuite",
             dependencies: ["CSensors"],
-            path: "Sources/M1ThermalStats",
+            path: "Sources/IlyasThermalSuite",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ],

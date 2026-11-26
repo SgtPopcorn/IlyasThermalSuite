@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-APP_NAME="M1 Thermal Stats"
+APP_NAME="Ilya’s Thermal Suite"
+EXEC_NAME="IlyasThermalSuite"
 DEST_APP="/Applications/${APP_NAME}.app"
 BUILD_OUT="$ROOT/.build/app-bundle"
 
@@ -10,7 +11,7 @@ echo "[1/5] Building native ARM64 release binary (Swift 6 + C/IOKit)..."
 cd "$ROOT"
 swift build -c release -Xcc -O3
 
-BIN_PATH="$(swift build -c release --show-bin-path)/M1ThermalStats"
+BIN_PATH="$(swift build -c release --show-bin-path)/${EXEC_NAME}"
 echo "Binary: $BIN_PATH ($(du -h "$BIN_PATH" | cut -f1))"
 
 echo "[2/5] Running live hardware telemetry self-test..."
@@ -30,8 +31,8 @@ iconutil -c icns "$BUILD_OUT/icon.iconset" -o "$BUILD_OUT/AppIcon.icns"
 echo "[4/5] Assembling .app bundle..."
 APP_STAGE="$BUILD_OUT/${APP_NAME}.app"
 mkdir -p "$APP_STAGE/Contents/MacOS" "$APP_STAGE/Contents/Resources"
-cp "$BIN_PATH" "$APP_STAGE/Contents/MacOS/M1ThermalStats"
-strip -x "$APP_STAGE/Contents/MacOS/M1ThermalStats"
+cp "$BIN_PATH" "$APP_STAGE/Contents/MacOS/${EXEC_NAME}"
+strip -x "$APP_STAGE/Contents/MacOS/${EXEC_NAME}"
 cp "$BUILD_OUT/AppIcon.icns" "$APP_STAGE/Contents/Resources/AppIcon.icns"
 
 cat > "$APP_STAGE/Contents/Info.plist" << 'PLIST'
@@ -42,17 +43,17 @@ cat > "$APP_STAGE/Contents/Info.plist" << 'PLIST'
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>M1ThermalStats</string>
+    <string>IlyasThermalSuite</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.local.m1thermalstats</string>
+    <string>com.local.ilyasthermalsuite</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>M1 Thermal Stats</string>
+    <string>Ilya’s Thermal Suite</string>
     <key>CFBundleDisplayName</key>
-    <string>M1 Thermal Stats</string>
+    <string>Ilya’s Thermal Suite</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

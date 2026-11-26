@@ -20,7 +20,7 @@ struct ContentView: View {
 
     private var headerBar: some View {
         HStack(spacing: 10) {
-            Text("M1 Thermal Stats")
+            Text("Ilya’s Thermal Suite")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(AppTheme.textPrimary)
 
