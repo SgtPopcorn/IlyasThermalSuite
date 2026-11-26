@@ -4,57 +4,13 @@ import Foundation
 final class HardwareSampler: @unchecked Sendable {
     private let ctx: OpaquePointer
     let machineInfo: MachineInfo
-
-    private static let smcSensors: [SensorDef] = [
-        SensorDef(key: "Tp01", name: "CPU P-Core 1", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp05", name: "CPU P-Core 2", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp09", name: "CPU P-Core 3", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp0D", name: "CPU P-Core 4", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp0H", name: "CPU P-Core 5", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp0L", name: "CPU P-Core 6", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp0P", name: "CPU P-Core 7", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp0T", name: "CPU P-Core 8", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tp0X", name: "CPU E-Core 1", category: .cpuECore, source: "SMC"),
-        SensorDef(key: "Tp0b", name: "CPU E-Core 2", category: .cpuECore, source: "SMC"),
-        SensorDef(key: "TCMb", name: "CPU Die Average", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "TCMz", name: "CPU Die Hotspot", category: .cpuPCore, source: "SMC"),
-        SensorDef(key: "Tg04", name: "GPU Cluster 1 Avg", category: .gpu, source: "SMC"),
-        SensorDef(key: "Tg05", name: "GPU Cluster 1 Peak", category: .gpu, source: "SMC"),
-        SensorDef(key: "Tg0C", name: "GPU Cluster 2 Avg", category: .gpu, source: "SMC"),
-        SensorDef(key: "Tg0D", name: "GPU Cluster 2 Peak", category: .gpu, source: "SMC"),
-        SensorDef(key: "Te01", name: "Neural Engine / Media", category: .socAne, source: "SMC"),
-        SensorDef(key: "Te02", name: "Neural Engine Peak", category: .socAne, source: "SMC"),
-        SensorDef(key: "Ts01", name: "SoC Package 1", category: .socAne, source: "SMC"),
-        SensorDef(key: "Ts05", name: "SoC Package 2", category: .socAne, source: "SMC"),
-        SensorDef(key: "Th02", name: "SoC Heatsink Primary", category: .socAne, source: "SMC"),
-        SensorDef(key: "Th09", name: "SoC Heatsink Secondary", category: .socAne, source: "SMC"),
-        SensorDef(key: "Tm01", name: "Unified Memory (LPDDR5) 1", category: .memorySsd, source: "SMC"),
-        SensorDef(key: "Tm05", name: "Unified Memory (LPDDR5) 2", category: .memorySsd, source: "SMC"),
-        SensorDef(key: "TH0a", name: "NAND Flash SSD 1", category: .memorySsd, source: "SMC"),
-        SensorDef(key: "TH0b", name: "NAND Flash SSD 2", category: .memorySsd, source: "SMC"),
-        SensorDef(key: "TH1a", name: "NAND Flash SSD 3", category: .memorySsd, source: "SMC"),
-        SensorDef(key: "TaLT", name: "Airflow Left", category: .boardAirflow, source: "SMC"),
-        SensorDef(key: "TaRT", name: "Airflow Right", category: .boardAirflow, source: "SMC"),
-        SensorDef(key: "Ts0P", name: "Palm Rest Left", category: .boardAirflow, source: "SMC"),
-        SensorDef(key: "Ts1P", name: "Palm Rest Right", category: .boardAirflow, source: "SMC"),
-        SensorDef(key: "TW0P", name: "Wireless / Airport", category: .boardAirflow, source: "SMC"),
-        SensorDef(key: "TCHP", name: "Charging / PMU", category: .boardAirflow, source: "SMC"),
-        SensorDef(key: "TB0T", name: "Battery Cell 0", category: .battery, source: "SMC"),
-        SensorDef(key: "TB1T", name: "Battery Cell 1", category: .battery, source: "SMC"),
-        SensorDef(key: "TB2T", name: "Battery Cell 2", category: .battery, source: "SMC")
-    ]
-
+    private let sensorDefs: [SensorDef]
+    private let pCoreSlots: [Int]
+    private let eCoreSlots: [Int]
     private var rawSample = cs_raw_sample_t()
 
     init() {
-        let cKeys = Self.smcSensors.map { strdup($0.key) }
-        defer { cKeys.forEach { free($0) } }
-        self.ctx = cKeys.withUnsafeBufferPointer { kBuf in
-            let ptrs = kBuf.map { UnsafePointer($0) }
-            return ptrs.withUnsafeBufferPointer { pBuf in
-                cs_create(pBuf.baseAddress, Int32(Self.smcSensors.count))
-            }
-        }
+        self.ctx = cs_create()
         let mi = cs_get_machine_info(ctx)
         let model = withUnsafePointer(to: mi.model_name) {
             $0.withMemoryRebound(to: CChar.self, capacity: 64) { String(cString: $0) }
@@ -70,6 +26,41 @@ final class HardwareSampler: @unchecked Sendable {
             effCores: Int(mi.eff_cores),
             totalMemoryGB: mi.total_memory_gb
         )
+
+        let count = Int(cs_get_sensor_count(ctx))
+        var defs: [SensorDef] = []
+        defs.reserveCapacity(count)
+        var pSlots: [Int] = []
+        var eSlots: [Int] = []
+
+        for i in 0..<count {
+            var d = cs_get_sensor_desc(ctx, Int32(i))
+            let key = withUnsafePointer(to: &d.key) {
+                $0.withMemoryRebound(to: CChar.self, capacity: 8) { String(cString: $0) }
+            }
+            let name = withUnsafePointer(to: &d.name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: 40) { String(cString: $0) }
+            }
+            let cat: SensorCategory = switch d.category {
+            case 0: .cpuPCore
+            case 1: .cpuECore
+            case 2: .gpu
+            case 3: .socAne
+            case 4: .memorySsd
+            case 5: .boardAirflow
+            default: .battery
+            }
+            let src = key.hasPrefix("HID") ? "HID" : "SMC"
+            defs.append(SensorDef(key: key, name: name, category: cat, source: src))
+            if cat == .cpuPCore && key != "TCMb" && key != "TCMz" {
+                pSlots.append(i)
+            } else if cat == .cpuECore {
+                eSlots.append(i)
+            }
+        }
+        self.sensorDefs = defs
+        self.pCoreSlots = pSlots
+        self.eCoreSlots = eSlots
     }
 
     deinit {
@@ -80,22 +71,31 @@ final class HardwareSampler: @unchecked Sendable {
         cs_poll(ctx, &rawSample, fullSensors)
 
         var sensors: [SensorReading] = []
-        sensors.reserveCapacity(Self.smcSensors.count + 2)
+        sensors.reserveCapacity(sensorDefs.count)
 
         let smcTemps = withUnsafePointer(to: rawSample.smc_temps) {
             $0.withMemoryRebound(to: Double.self, capacity: Int(CS_MAX_SMC_SENSORS)) {
-                Array(UnsafeBufferPointer(start: $0, count: Self.smcSensors.count))
+                Array(UnsafeBufferPointer(start: $0, count: sensorDefs.count))
             }
         }
         let smcValid = withUnsafePointer(to: rawSample.smc_valid) {
             $0.withMemoryRebound(to: Bool.self, capacity: Int(CS_MAX_SMC_SENSORS)) {
-                Array(UnsafeBufferPointer(start: $0, count: Self.smcSensors.count))
+                Array(UnsafeBufferPointer(start: $0, count: sensorDefs.count))
             }
         }
 
-        for i in 0..<Self.smcSensors.count where smcValid[i] {
-            sensors.append(SensorReading(def: Self.smcSensors[i], celsius: smcTemps[i]))
+        var cpuSum = 0.0
+        var cpuCnt = 0
+        for i in 0..<sensorDefs.count where smcValid[i] {
+            let val = smcTemps[i]
+            sensors.append(SensorReading(def: sensorDefs[i], celsius: val))
+            let k = sensorDefs[i].key
+            if (sensorDefs[i].category == .cpuPCore || sensorDefs[i].category == .cpuECore) && k != "TCMb" && k != "TCMz" {
+                cpuSum += val
+                cpuCnt += 1
+            }
         }
+        let fallbackCoreTemp = cpuCnt > 0 ? (cpuSum / Double(cpuCnt)) : 0.0
 
         let fanCount = Int(rawSample.fan_count)
         let rawFans = withUnsafePointer(to: rawSample.fans) {
@@ -130,8 +130,14 @@ final class HardwareSampler: @unchecked Sendable {
         for i in 0..<nCores {
             let isP = i >= effCnt
             let label = isP ? "P\(i - effCnt + 1)" : "E\(i + 1)"
-            let slot = isP ? min(i - effCnt, 7) : (8 + min(i, 1))
-            let tempC = smcValid[slot] ? smcTemps[slot] : 0
+            var tempC = fallbackCoreTemp
+            if isP, !pCoreSlots.isEmpty {
+                let slot = pCoreSlots[(i - effCnt) % pCoreSlots.count]
+                if smcValid[slot] { tempC = smcTemps[slot] }
+            } else if !isP, !eCoreSlots.isEmpty {
+                let slot = eCoreSlots[i % eCoreSlots.count]
+                if smcValid[slot] { tempC = smcTemps[slot] }
+            }
             cores.append(CpuCoreSample(id: i, label: label, isPerformance: isP, loadPercent: pcts[i], tempCelsius: tempC))
         }
         let cpu = CpuReading(

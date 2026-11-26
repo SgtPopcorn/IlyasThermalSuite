@@ -11,6 +11,17 @@
 #include <string.h>
 #include <sys/sysctl.h>
 
+typedef struct __IOHIDEventSystemClient *IOHIDEventSystemClientRef;
+typedef struct __IOHIDServiceClient *IOHIDServiceClientRef;
+typedef struct __IOHIDEvent *IOHIDEventRef;
+
+extern IOHIDEventSystemClientRef IOHIDEventSystemClientCreate(CFAllocatorRef allocator);
+extern int IOHIDEventSystemClientSetMatching(IOHIDEventSystemClientRef client, CFDictionaryRef match);
+extern CFArrayRef IOHIDEventSystemClientCopyServices(IOHIDEventSystemClientRef client);
+extern CFTypeRef IOHIDServiceClientCopyProperty(IOHIDServiceClientRef service, CFStringRef key);
+extern IOHIDEventRef IOHIDServiceClientCopyEvent(IOHIDServiceClientRef service, int64_t type, int32_t options, int64_t timeout);
+extern double IOHIDEventGetFloatValue(IOHIDEventRef event, int32_t field);
+
 typedef struct {
     uint8_t major, minor, build, reserved;
     uint16_t release;
@@ -41,17 +52,25 @@ typedef struct {
     bool valid;
 } smc_key_meta_t;
 
+typedef struct {
+    smc_key_meta_t meta;
+    cs_sensor_desc_t desc;
+    IOHIDServiceClientRef hid_svc;
+    bool is_hid;
+} discovered_sensor_t;
+
 struct cs_context {
     io_connect_t smc_conn;
     io_service_t battery_svc;
+    IOHIDEventSystemClientRef hid_client;
 
     cs_machine_info_t machine;
     uint64_t page_size;
     bool has_prev_cpu;
     uint64_t prev_ticks[CS_MAX_CORES][CPU_STATE_MAX];
 
-    int32_t smc_count;
-    smc_key_meta_t smc_meta[CS_MAX_SMC_SENSORS];
+    int32_t sensor_count;
+    discovered_sensor_t sensors[CS_MAX_SMC_SENSORS];
 
     int32_t fan_count;
     smc_key_meta_t fan_ac_meta[CS_MAX_FANS];
@@ -66,6 +85,14 @@ struct cs_context {
 static inline uint32_t fourcc(const char *s) {
     return ((uint32_t)(uint8_t)s[0] << 24) | ((uint32_t)(uint8_t)s[1] << 16)
          | ((uint32_t)(uint8_t)s[2] << 8)  | ((uint32_t)(uint8_t)s[3]);
+}
+
+static inline void unfourcc(uint32_t v, char out[5]) {
+    out[0] = (char)((v >> 24) & 0xFF);
+    out[1] = (char)((v >> 16) & 0xFF);
+    out[2] = (char)((v >> 8) & 0xFF);
+    out[3] = (char)(v & 0xFF);
+    out[4] = '\0';
 }
 
 static void read_sysctl_str(const char *name, char *buf, size_t len, const char *fallback) {
@@ -144,28 +171,231 @@ static double read_smc_meta(cs_context_t *ctx, const smc_key_meta_t *meta) {
     return NAN;
 }
 
-cs_context_t *cs_create(const char *const *smc_keys, int32_t smc_count) {
+static void add_smc_sensor(cs_context_t *ctx, const char *key, const char *name, cs_sensor_cat_t cat, bool essential, smc_key_meta_t meta) {
+    if (ctx->sensor_count >= CS_MAX_SMC_SENSORS) return;
+    for (int32_t i = 0; i < ctx->sensor_count; i++) {
+        if (strcmp(ctx->sensors[i].desc.key, key) == 0) return;
+    }
+    discovered_sensor_t *s = &ctx->sensors[ctx->sensor_count++];
+    memset(s, 0, sizeof(*s));
+    s->meta = meta;
+    snprintf(s->desc.key, sizeof(s->desc.key), "%s", key);
+    snprintf(s->desc.name, sizeof(s->desc.name), "%s", name);
+    s->desc.category = (int32_t)cat;
+    s->desc.essential = essential;
+}
+
+static bool is_core_avg_suffix(char c) {
+    return c == '1' || c == '5' || c == '9' || c == 'D' || c == 'H' || c == 'L' ||
+           c == 'P' || c == 'T' || c == 'X' || c == 'b' || c == 'f' || c == 'j' ||
+           c == 'n' || c == 'r' || c == 'v' || c == 'z';
+}
+
+static bool is_gpu_pair_suffix(char c) {
+    return c == '4' || c == '5' || c == 'C' || c == 'D' || c == 'L' || c == 'M' ||
+           c == 'T' || c == 'U' || c == 'c' || c == 'd' || c == 'k' || c == 'l';
+}
+
+static void classify_and_add_smc_key(
+    cs_context_t *ctx, const char *key, smc_key_meta_t m,
+    int32_t *tg_cnt, int32_t *te_cnt, int32_t *ts_cnt, int32_t *th_cnt, int32_t *tm_cnt, int32_t *thd_cnt, int32_t *tb_cnt
+) {
+    if (strcmp(key, "TCMb") == 0) {
+        add_smc_sensor(ctx, key, "CPU Die Average", CS_CAT_CPU_P, true, m);
+    } else if (strcmp(key, "TCMz") == 0) {
+        add_smc_sensor(ctx, key, "CPU Die Hotspot", CS_CAT_CPU_P, true, m);
+    } else if (key[1] == 'g' && *tg_cnt < 10 && (is_gpu_pair_suffix(key[3]) || *tg_cnt < 4)) {
+        char nm[40]; snprintf(nm, sizeof(nm), "GPU Sensor %d", *tg_cnt + 1);
+        add_smc_sensor(ctx, key, nm, CS_CAT_GPU, *tg_cnt < 4, m);
+        (*tg_cnt)++;
+    } else if (key[1] == 'e' && (key[3] == '1' || key[3] == '2' || key[3] == '5' || key[3] == '6') && *te_cnt < 4) {
+        char nm[40]; snprintf(nm, sizeof(nm), *te_cnt == 0 ? "Neural Engine / Media" : "Neural Engine %d", *te_cnt + 1);
+        add_smc_sensor(ctx, key, nm, CS_CAT_SOC_ANE, false, m);
+        (*te_cnt)++;
+    } else if (strcmp(key, "Ts0P") == 0) {
+        add_smc_sensor(ctx, key, "Palm Rest Left", CS_CAT_BOARD, false, m);
+    } else if (strcmp(key, "Ts1P") == 0) {
+        add_smc_sensor(ctx, key, "Palm Rest Right", CS_CAT_BOARD, false, m);
+    } else if (key[1] == 's' && (key[3] == '1' || key[3] == '5' || key[3] == '9' || key[3] == 'D') && *ts_cnt < 4) {
+        char nm[40]; snprintf(nm, sizeof(nm), "SoC Package %d", *ts_cnt + 1);
+        add_smc_sensor(ctx, key, nm, CS_CAT_SOC_ANE, *ts_cnt == 0, m);
+        (*ts_cnt)++;
+    } else if (key[1] == 'h' && (key[3] == '1' || key[3] == '2' || key[3] == '5' || key[3] == '9') && *th_cnt < 4) {
+        char nm[40]; snprintf(nm, sizeof(nm), "SoC Heatsink %d", *th_cnt + 1);
+        add_smc_sensor(ctx, key, nm, CS_CAT_SOC_ANE, false, m);
+        (*th_cnt)++;
+    } else if (key[1] == 'm' && (key[3] == '1' || key[3] == '5' || key[3] == '9') && *tm_cnt < 4) {
+        char nm[40]; snprintf(nm, sizeof(nm), "Unified Memory %d", *tm_cnt + 1);
+        add_smc_sensor(ctx, key, nm, CS_CAT_MEM_SSD, false, m);
+        (*tm_cnt)++;
+    } else if (key[1] == 'H' && *thd_cnt < 6) {
+        char nm[40]; snprintf(nm, sizeof(nm), "NAND Flash SSD %d", *thd_cnt + 1);
+        add_smc_sensor(ctx, key, nm, CS_CAT_MEM_SSD, false, m);
+        (*thd_cnt)++;
+    } else if (strcmp(key, "TaLT") == 0) {
+        add_smc_sensor(ctx, key, "Airflow Left", CS_CAT_BOARD, false, m);
+    } else if (strcmp(key, "TaRT") == 0) {
+        add_smc_sensor(ctx, key, "Airflow Right", CS_CAT_BOARD, false, m);
+    } else if (strcmp(key, "TW0P") == 0) {
+        add_smc_sensor(ctx, key, "Wireless / Airport", CS_CAT_BOARD, false, m);
+    } else if (strcmp(key, "TCHP") == 0) {
+        add_smc_sensor(ctx, key, "Charging / PMU", CS_CAT_BOARD, false, m);
+    } else if (key[1] == 'B' && key[3] == 'T' && *tb_cnt < 4) {
+        char nm[40]; snprintf(nm, sizeof(nm), "Battery Cell %d", *tb_cnt);
+        add_smc_sensor(ctx, key, nm, CS_CAT_BATTERY, false, m);
+        (*tb_cnt)++;
+    }
+}
+
+static void discover_smc_sensors(cs_context_t *ctx, int32_t *tp_found) {
+    *tp_found = 0;
+    if (!ensure_smc_open(ctx)) return;
+    smc_key_meta_t cnt_meta = fetch_key_meta(ctx, fourcc("#KEY"));
+    int32_t total_keys = 0;
+    if (cnt_meta.valid && cnt_meta.dataSize == 4) {
+        SMCKeyData_t in = {0}, out = {0}; size_t osz = sizeof(out);
+        in.key = fourcc("#KEY"); in.keyInfo.dataSize = 4; in.data8 = 5;
+        if (IOConnectCallStructMethod(ctx->smc_conn, 2, &in, sizeof(in), &out, &osz) == KERN_SUCCESS && out.result == 0) {
+            total_keys = (int32_t)(((uint32_t)out.bytes[0] << 24) | ((uint32_t)out.bytes[1] << 16)
+                                 | ((uint32_t)out.bytes[2] << 8) | (uint32_t)out.bytes[3]);
+        }
+    }
+    if (total_keys <= 0 || total_keys > 8192) return;
+
+    char tp_keys[48][5]; int32_t tp_cnt = 0; smc_key_meta_t tp_meta[48];
+    char tp_all[48][5]; int32_t tp_all_cnt = 0; smc_key_meta_t tp_all_meta[48];
+    int32_t tg_cnt = 0, te_cnt = 0, ts_cnt = 0, th_cnt = 0, tm_cnt = 0, thd_cnt = 0, tb_cnt = 0;
+
+    for (int32_t i = 0; i < total_keys; i++) {
+        SMCKeyData_t in = {0}, out = {0}; size_t osz = sizeof(out);
+        in.data32 = (uint32_t)i;
+        in.data8 = 8;
+        if (IOConnectCallStructMethod(ctx->smc_conn, 2, &in, sizeof(in), &out, &osz) != KERN_SUCCESS || out.result != 0) continue;
+        char key[5];
+        unfourcc(out.key, key);
+        if (key[0] != 'T') continue;
+
+        smc_key_meta_t m = fetch_key_meta(ctx, out.key);
+        if (!m.valid || (m.dataType != 0x666c7420U && m.dataType != 0x73703738U)) continue;
+        double v = read_smc_meta(ctx, &m);
+        if (isnan(v) || v < 5.0 || v > 130.0) continue;
+
+        if (key[1] == 'p') {
+            if (is_core_avg_suffix(key[3]) && tp_cnt < 48) {
+                memcpy(tp_keys[tp_cnt], key, 5); tp_meta[tp_cnt++] = m;
+            }
+            if (tp_all_cnt < 48) {
+                memcpy(tp_all[tp_all_cnt], key, 5); tp_all_meta[tp_all_cnt++] = m;
+            }
+        } else {
+            classify_and_add_smc_key(ctx, key, m, &tg_cnt, &te_cnt, &ts_cnt, &th_cnt, &tm_cnt, &thd_cnt, &tb_cnt);
+        }
+    }
+
+    int32_t use_cnt = tp_cnt > 0 ? tp_cnt : tp_all_cnt;
+    *tp_found = use_cnt;
+    for (int32_t i = 0; i < use_cnt; i++) {
+        const char *k = tp_cnt > 0 ? tp_keys[i] : tp_all[i];
+        smc_key_meta_t m = tp_cnt > 0 ? tp_meta[i] : tp_all_meta[i];
+        bool is_p = (i < ctx->machine.perf_cores);
+        char nm[40];
+        if (is_p) snprintf(nm, sizeof(nm), "CPU P-Core %d", i + 1);
+        else snprintf(nm, sizeof(nm), "CPU E-Core %d", i - ctx->machine.perf_cores + 1);
+        add_smc_sensor(ctx, k, nm, is_p ? CS_CAT_CPU_P : CS_CAT_CPU_E, true, m);
+    }
+}
+
+static void discover_hid_fallback(cs_context_t *ctx) {
+    CFMutableDictionaryRef dict = CFDictionaryCreateMutable(
+        kCFAllocatorDefault, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    int32_t page = 0xFF00, usage = 5;
+    CFNumberRef nPage = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &page);
+    CFNumberRef nUsage = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &usage);
+    CFDictionarySetValue(dict, CFSTR("PrimaryUsagePage"), nPage);
+    CFDictionarySetValue(dict, CFSTR("PrimaryUsage"), nUsage);
+    ctx->hid_client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
+    if (ctx->hid_client) {
+        IOHIDEventSystemClientSetMatching(ctx->hid_client, dict);
+        CFArrayRef svcs = IOHIDEventSystemClientCopyServices(ctx->hid_client);
+        if (svcs) {
+            CFIndex cnt = CFArrayGetCount(svcs);
+            char name_buf[128];
+            int die_idx = 0, gpu_idx = 0, nand_idx = 0;
+            for (CFIndex i = 0; i < cnt && ctx->sensor_count < CS_MAX_SMC_SENSORS; i++) {
+                IOHIDServiceClientRef svc = (IOHIDServiceClientRef)CFArrayGetValueAtIndex(svcs, i);
+                CFTypeRef prop = IOHIDServiceClientCopyProperty(svc, CFSTR("Product"));
+                if (!prop) continue;
+                bool ok = (CFGetTypeID(prop) == CFStringGetTypeID()) &&
+                          CFStringGetCString((CFStringRef)prop, name_buf, sizeof(name_buf), kCFStringEncodingUTF8);
+                CFRelease(prop);
+                if (!ok) continue;
+
+                cs_sensor_cat_t cat;
+                bool essential = false;
+                if (strstr(name_buf, "tdie") || strstr(name_buf, "TP0s") || strstr(name_buf, "TP1s")) {
+                    cat = (die_idx < ctx->machine.perf_cores) ? CS_CAT_CPU_P : CS_CAT_CPU_E;
+                    essential = true;
+                    die_idx++;
+                } else if (strstr(name_buf, "TP1g") || strstr(name_buf, "TP2g") || strstr(name_buf, "TP3g")) {
+                    cat = CS_CAT_GPU;
+                    essential = (gpu_idx++ < 2);
+                } else if (strncmp(name_buf, "NAND", 4) == 0 && nand_idx++ < 2) {
+                    cat = CS_CAT_MEM_SSD;
+                } else if (strstr(name_buf, "battery")) {
+                    cat = CS_CAT_BATTERY;
+                } else {
+                    continue;
+                }
+
+                discovered_sensor_t *s = &ctx->sensors[ctx->sensor_count++];
+                memset(s, 0, sizeof(*s));
+                CFRetain(svc);
+                s->hid_svc = svc;
+                s->is_hid = true;
+                snprintf(s->desc.key, sizeof(s->desc.key), "HID%02d", ctx->sensor_count);
+                snprintf(s->desc.name, sizeof(s->desc.name), "%s", name_buf);
+                s->desc.category = (int32_t)cat;
+                s->desc.essential = essential;
+            }
+            CFRelease(svcs);
+        }
+    }
+    CFRelease(nPage);
+    CFRelease(nUsage);
+    CFRelease(dict);
+}
+
+static smc_key_meta_t fetch_first_valid(cs_context_t *ctx, const char *const *candidates, int count) {
+    for (int i = 0; i < count; i++) {
+        smc_key_meta_t m = fetch_key_meta(ctx, fourcc(candidates[i]));
+        if (m.valid) return m;
+    }
+    smc_key_meta_t empty = {0};
+    return empty;
+}
+
+cs_context_t *cs_create(void) {
     cs_context_t *ctx = (cs_context_t *)calloc(1, sizeof(cs_context_t));
     if (!ctx) return NULL;
-    read_sysctl_str("hw.model", ctx->machine.model_name, sizeof(ctx->machine.model_name), "MacBookPro");
+    read_sysctl_str("hw.model", ctx->machine.model_name, sizeof(ctx->machine.model_name), "AppleSiliconMac");
     read_sysctl_str("machdep.cpu.brand_string", ctx->machine.chip_name, sizeof(ctx->machine.chip_name), "Apple Silicon");
-    ctx->machine.total_cores = (int32_t)read_sysctl_int64("hw.ncpu", 10);
-    ctx->machine.perf_cores = (int32_t)read_sysctl_int64("hw.perflevel0.physicalcpu", 8);
-    ctx->machine.eff_cores = (int32_t)read_sysctl_int64("hw.perflevel1.physicalcpu", 2);
+    ctx->machine.total_cores = (int32_t)read_sysctl_int64("hw.ncpu", 8);
+    ctx->machine.perf_cores = (int32_t)read_sysctl_int64("hw.perflevel0.physicalcpu", ctx->machine.total_cores);
+    ctx->machine.eff_cores = (int32_t)read_sysctl_int64("hw.perflevel1.physicalcpu", 0);
     int64_t mem = read_sysctl_int64("hw.memsize", 16LL * 1024 * 1024 * 1024);
     ctx->machine.total_memory_gb = (double)mem / (1024.0 * 1024.0 * 1024.0);
     int64_t pg = read_sysctl_int64("hw.pagesize", 16384);
     ctx->page_size = pg > 0 ? (uint64_t)pg : 16384ULL;
 
-    ensure_smc_open(ctx);
-    ctx->smc_count = smc_count < CS_MAX_SMC_SENSORS ? smc_count : CS_MAX_SMC_SENSORS;
-    for (int32_t i = 0; i < ctx->smc_count; i++) {
-        ctx->smc_meta[i] = fetch_key_meta(ctx, fourcc(smc_keys[i]));
+    int32_t tp_found = 0;
+    discover_smc_sensors(ctx, &tp_found);
+    if (tp_found == 0) {
+        discover_hid_fallback(ctx);
     }
 
     smc_key_meta_t fnum_meta = fetch_key_meta(ctx, fourcc("FNum"));
     double fnum = read_smc_meta(ctx, &fnum_meta);
-    int32_t fcnt = isnan(fnum) ? 2 : (int32_t)llround(fnum);
+    int32_t fcnt = isnan(fnum) ? 0 : (int32_t)llround(fnum);
     if (fcnt < 0) fcnt = 0;
     if (fcnt > CS_MAX_FANS) fcnt = CS_MAX_FANS;
     ctx->fan_count = fcnt;
@@ -179,12 +409,20 @@ cs_context_t *cs_create(const char *const *smc_keys, int32_t smc_count) {
         smc_key_meta_t mx_m = fetch_key_meta(ctx, fourcc(kMx));
         double mn = read_smc_meta(ctx, &mn_m);
         double mx = read_smc_meta(ctx, &mx_m);
-        ctx->fan_min[i] = isnan(mn) ? 1499.0 : mn;
+        ctx->fan_min[i] = isnan(mn) ? 1200.0 : mn;
         ctx->fan_max[i] = isnan(mx) ? 4500.0 : mx;
     }
 
-    const char *pwr_keys[5] = {"PSTR", "PHPC", "PHPS", "PHPM", "PDTR"};
-    for (int i = 0; i < 5; i++) ctx->pwr_meta[i] = fetch_key_meta(ctx, fourcc(pwr_keys[i]));
+    const char *sys_cands[] = {"PSTR", "PDTR", "PC0R"};
+    const char *cpu_cands[] = {"PHPC", "PCPC", "PCPR"};
+    const char *soc_cands[] = {"PHPS", "PPSC"};
+    const char *mem_cands[] = {"PHPM", "PPMC"};
+    const char *dc_cands[]  = {"PDTR", "PBAT"};
+    ctx->pwr_meta[0] = fetch_first_valid(ctx, sys_cands, 3);
+    ctx->pwr_meta[1] = fetch_first_valid(ctx, cpu_cands, 3);
+    ctx->pwr_meta[2] = fetch_first_valid(ctx, soc_cands, 2);
+    ctx->pwr_meta[3] = fetch_first_valid(ctx, mem_cands, 2);
+    ctx->pwr_meta[4] = fetch_first_valid(ctx, dc_cands, 2);
 
     CFMutableDictionaryRef bat_match = IOServiceMatching("AppleSmartBattery");
     if (bat_match) ctx->battery_svc = IOServiceGetMatchingService(kIOMainPortDefault, bat_match);
@@ -194,12 +432,20 @@ cs_context_t *cs_create(const char *const *smc_keys, int32_t smc_count) {
 void cs_destroy(cs_context_t *ctx) {
     if (!ctx) return;
     if (ctx->smc_conn != MACH_PORT_NULL) IOServiceClose(ctx->smc_conn);
+    for (int32_t i = 0; i < ctx->sensor_count; i++) {
+        if (ctx->sensors[i].is_hid && ctx->sensors[i].hid_svc) CFRelease(ctx->sensors[i].hid_svc);
+    }
+    if (ctx->hid_client) CFRelease(ctx->hid_client);
     if (ctx->battery_svc != IO_OBJECT_NULL) IOObjectRelease(ctx->battery_svc);
     free(ctx);
 }
 
-cs_machine_info_t cs_get_machine_info(cs_context_t *ctx) {
-    return ctx->machine;
+cs_machine_info_t cs_get_machine_info(cs_context_t *ctx) { return ctx->machine; }
+int32_t cs_get_sensor_count(cs_context_t *ctx) { return ctx->sensor_count; }
+cs_sensor_desc_t cs_get_sensor_desc(cs_context_t *ctx, int32_t index) {
+    if (index >= 0 && index < ctx->sensor_count) return ctx->sensors[index].desc;
+    cs_sensor_desc_t empty = {0};
+    return empty;
 }
 
 static int64_t dict_int(CFDictionaryRef d, CFStringRef k) {
@@ -246,10 +492,20 @@ void cs_poll(cs_context_t *ctx, cs_raw_sample_t *out, bool full_sensors) {
     memset(out, 0, sizeof(*out));
     if (!ctx) return;
 
-    for (int32_t i = 0; i < ctx->smc_count; i++) {
-        // Essential indices for menu bar: 0..12 (CPU cores + TCMb/z), 14 (GPU C2), 18 (SoC)
-        if (!full_sensors && i > 12 && i != 14 && i != 18) continue;
-        double v = read_smc_meta(ctx, &ctx->smc_meta[i]);
+    out->sensor_count = ctx->sensor_count;
+    for (int32_t i = 0; i < ctx->sensor_count; i++) {
+        discovered_sensor_t *s = &ctx->sensors[i];
+        if (!full_sensors && !s->desc.essential) continue;
+        double v = NAN;
+        if (s->is_hid && s->hid_svc) {
+            IOHIDEventRef evt = IOHIDServiceClientCopyEvent(s->hid_svc, 15LL, 0, 0LL);
+            if (evt) {
+                v = IOHIDEventGetFloatValue(evt, 15 << 16);
+                CFRelease(evt);
+            }
+        } else {
+            v = read_smc_meta(ctx, &s->meta);
+        }
         if (!isnan(v) && v > 0.0 && v < 140.0) {
             out->smc_temps[i] = v;
             out->smc_valid[i] = true;

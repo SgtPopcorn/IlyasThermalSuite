@@ -8,9 +8,26 @@
 extern "C" {
 #endif
 
-#define CS_MAX_SMC_SENSORS 40
-#define CS_MAX_CORES 32
+#define CS_MAX_SMC_SENSORS 96
+#define CS_MAX_CORES 64
 #define CS_MAX_FANS 4
+
+typedef enum {
+    CS_CAT_CPU_P = 0,
+    CS_CAT_CPU_E = 1,
+    CS_CAT_GPU = 2,
+    CS_CAT_SOC_ANE = 3,
+    CS_CAT_MEM_SSD = 4,
+    CS_CAT_BOARD = 5,
+    CS_CAT_BATTERY = 6
+} cs_sensor_cat_t;
+
+typedef struct {
+    char key[8];
+    char name[40];
+    int32_t category;
+    bool essential;
+} cs_sensor_desc_t;
 
 typedef struct {
     int32_t total_cores;
@@ -67,6 +84,7 @@ typedef struct {
 } cs_battery_t;
 
 typedef struct {
+    int32_t sensor_count;
     double smc_temps[CS_MAX_SMC_SENSORS];
     bool smc_valid[CS_MAX_SMC_SENSORS];
     int32_t fan_count;
@@ -79,10 +97,12 @@ typedef struct {
 
 typedef struct cs_context cs_context_t;
 
-cs_context_t *cs_create(const char *const *smc_keys, int32_t smc_count);
+cs_context_t *cs_create(void);
 void cs_destroy(cs_context_t *ctx);
 
 cs_machine_info_t cs_get_machine_info(cs_context_t *ctx);
+int32_t cs_get_sensor_count(cs_context_t *ctx);
+cs_sensor_desc_t cs_get_sensor_desc(cs_context_t *ctx, int32_t index);
 void cs_poll(cs_context_t *ctx, cs_raw_sample_t *out, bool full_sensors);
 
 #ifdef __cplusplus

@@ -47,8 +47,8 @@ NSColor(red: 0.22, green: 0.74, blue: 0.97, alpha: 1).setFill()
 NSBezierPath(ovalIn: NSRect(x: cx - 28, y: cy - 92, width: 56, height: 56)).fill()
 
 // Label
-let str = NSAttributedString(string: "M1", attributes: [
-    .font: NSFont.systemFont(ofSize: 90, weight: .bold),
+let str = NSAttributedString(string: "°C", attributes: [
+    .font: NSFont.systemFont(ofSize: 88, weight: .bold),
     .foregroundColor: NSColor(red: 0.89, green: 0.91, blue: 0.94, alpha: 1)
 ])
 let sz = str.size()

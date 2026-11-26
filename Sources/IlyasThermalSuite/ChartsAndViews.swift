@@ -220,43 +220,48 @@ struct CoreClusterView: View {
     let fahrenheit: Bool
 
     var body: some View {
-        Canvas { ctx, size in
-            guard !cores.isEmpty else { return }
-            let rowH = size.height / CGFloat(cores.count)
-            let labelW: CGFloat = 24
-            let pctW: CGFloat = 38
-            let tempW: CGFloat = 52
-            let gap: CGFloat = 6
-            let barX = labelW + gap
-            let barW = max(20, size.width - barX - pctW - tempW - gap * 2)
-            let barH: CGFloat = 8
+        let rowHeight: CGFloat = 21
+        let canvasHeight = max(220, CGFloat(cores.count) * rowHeight)
+        ScrollView {
+            Canvas { ctx, size in
+                guard !cores.isEmpty else { return }
+                let rowH = size.height / CGFloat(cores.count)
+                let labelW: CGFloat = 28
+                let pctW: CGFloat = 38
+                let tempW: CGFloat = 52
+                let gap: CGFloat = 6
+                let barX = labelW + gap
+                let barW = max(20, size.width - barX - pctW - tempW - gap * 2)
+                let barH: CGFloat = 8
 
-            for (i, core) in cores.enumerated() {
-                let midY = rowH * (CGFloat(i) + 0.5)
-                let col = core.isPerformance ? AppTheme.cyan : AppTheme.green
+                for (i, core) in cores.enumerated() {
+                    let midY = rowH * (CGFloat(i) + 0.5)
+                    let col = core.isPerformance ? AppTheme.cyan : AppTheme.green
 
-                ctx.draw(Text(core.label).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(col),
-                         at: CGPoint(x: 0, y: midY), anchor: .leading)
+                    ctx.draw(Text(core.label).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(col),
+                             at: CGPoint(x: 0, y: midY), anchor: .leading)
 
-                let track = CGRect(x: barX, y: midY - barH / 2, width: barW, height: barH)
-                ctx.fill(Path(roundedRect: track, cornerRadius: 4), with: .color(AppTheme.bgCardAlt))
+                    let track = CGRect(x: barX, y: midY - barH / 2, width: barW, height: barH)
+                    ctx.fill(Path(roundedRect: track, cornerRadius: 4), with: .color(AppTheme.bgCardAlt))
 
-                let frac = min(1.0, max(0.0, core.loadPercent / 100.0))
-                if frac > 0.01 {
-                    let fillRect = CGRect(x: barX, y: midY - barH / 2, width: max(4, barW * frac), height: barH)
-                    ctx.fill(Path(roundedRect: fillRect, cornerRadius: 4), with: .color(col.opacity(0.85)))
+                    let frac = min(1.0, max(0.0, core.loadPercent / 100.0))
+                    if frac > 0.01 {
+                        let fillRect = CGRect(x: barX, y: midY - barH / 2, width: max(4, barW * frac), height: barH)
+                        ctx.fill(Path(roundedRect: fillRect, cornerRadius: 4), with: .color(col.opacity(0.85)))
+                    }
+
+                    ctx.draw(Text(String(format: "%3.0f%%", core.loadPercent))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(AppTheme.textSecondary),
+                        at: CGPoint(x: barX + barW + pctW, y: midY), anchor: .trailing)
+
+                    ctx.draw(Text(AppTheme.fmtTemp(core.tempCelsius, fahrenheit: fahrenheit))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(AppTheme.tempColor(core.tempCelsius)),
+                        at: CGPoint(x: size.width, y: midY), anchor: .trailing)
                 }
-
-                ctx.draw(Text(String(format: "%3.0f%%", core.loadPercent))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(AppTheme.textSecondary),
-                    at: CGPoint(x: barX + barW + pctW, y: midY), anchor: .trailing)
-
-                ctx.draw(Text(AppTheme.fmtTemp(core.tempCelsius, fahrenheit: fahrenheit))
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(AppTheme.tempColor(core.tempCelsius)),
-                    at: CGPoint(x: size.width, y: midY), anchor: .trailing)
             }
+            .frame(height: canvasHeight)
         }
         .frame(height: 220)
     }

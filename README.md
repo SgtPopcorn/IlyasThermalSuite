@@ -1,18 +1,17 @@
 # Ilya’s Thermal Suite
 
-A lightweight, native macOS hardware temperature and system statistics app built for Apple Silicon (**Apple M1 Pro** / Apple Silicon Macs) using **Swift 6 + SwiftUI + C/IOKit** — with zero external dependencies and no root/sudo privileges required.
+A lightweight, native macOS hardware temperature and system statistics app built for **all Apple Silicon Macs (M1–M6, Air, Pro, Max, and Ultra)** using **Swift 6 + SwiftUI + C/IOKit** — with zero external dependencies and no root/sudo privileges required.
 
 ## Features
 
-- **Direct AppleSMC Thermal Sensors (`CSensors`)**:
-  - **CPU Cores**: Individual Performance core (`Tp01..Tp0T`) and Efficiency core (`Tp0X`, `Tp0b`) thermal diodes, plus Die Average (`TCMb`) and Hotspot (`TCMz`) with thermal headroom to 100°C.
-  - **GPU & SoC**: GPU clusters (`Tg04/05`, `Tg0C/0D`), Neural Engine (`Te01/02`), SoC packages (`Ts01/05`), and Heatsinks (`Th02/09`).
-  - **Memory, Storage, Board & Battery**: LPDDR5 memory (`Tm01/05`), NAND Flash SSD (`TH0a/0b/1a`), Left/Right Airflow (`TaLT/RT`), Palm Rests (`Ts0P/1P`), Wireless (`TW0P`), and Battery cells (`TB0T/1T/2T`).
+- **Universal Apple Silicon Sensor Discovery (`CSensors`)**:
+  - Dynamically enumerates `AppleSMC` (`#KEY`) at startup to discover all CPU P-core & E-core thermal diodes (`Tp*`), Die Avg/Hotspot (`TCMb`/`TCMz`), GPU clusters (`Tg*`), Neural Engine (`Te*`), SoC/Heatsinks (`Ts*`, `Th*`), LPDDR Memory (`Tm*`), NAND Flash SSD (`TH*`), Airflow/Palm Rests (`Ta*`, `Ts0P`/`1P`), and Battery cells (`TB*`).
+  - Automatic `IOHIDEventSystemClient` fallback if a future chip does not expose `Tp*` via SMC.
 - **Real-Time Statistics**:
   - Tracks **Current**, **Min**, **Mean**, **Max**, **P95**, **Std Dev (σ)**, and **Trend (°/min)** with a 600-sample circular history buffer.
   - Interactive GPU-accelerated SwiftUI `Canvas` multi-series chart with hover crosshair tooltips and dashed P95 reference line.
-  - 10-core (`2E + 8P`) live CPU utilization + per-core temperature bars via Mach `host_processor_info`.
-  - Dual fan RPM & speed bars (`F0Ac`/`F1Ac`), system & CPU power rails (`PSTR`, `PHPC`, `PDTR`), unified memory (`host_statistics64`), battery status, and macOS thermal pressure (`ProcessInfo.thermalState`).
+  - Dynamic per-core E/P-cluster CPU utilization + per-core temperature bars via Mach `host_processor_info` (supports up to 64 cores, scrolling cleanly for Max/Ultra chips).
+  - Adaptive cooling card supporting fanless MacBook Air, single-fan, and dual-fan Macs (`FNum`), power rails (`PSTR`/`PHPC`/`PDTR`), unified memory (`host_statistics64`), battery status, and macOS thermal pressure (`ProcessInfo.thermalState`).
 - **Low-Overhead Menu Bar Mode**:
   - Native macOS `MenuBarExtra` showing live CPU temperature.
   - Automatically throttles background polling to essential sensors and pauses table/chart diffing when the dashboard window is closed or hidden.

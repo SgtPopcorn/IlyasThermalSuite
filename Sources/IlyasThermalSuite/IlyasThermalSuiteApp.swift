@@ -38,9 +38,13 @@ struct IlyasThermalSuiteApp: App {
             if let s = vm.latest {
                 Text("CPU: \(AppTheme.fmtTemp(s.cpuDieAvgC, fahrenheit: vm.fahrenheit)) (Peak \(AppTheme.fmtTemp(s.cpuDiePeakC, fahrenheit: vm.fahrenheit))) • \(String(format: "%.0f%%", s.cpu.totalPercent))")
                 Text("GPU: \(AppTheme.fmtTemp(s.gpuAvgC, fahrenheit: vm.fahrenheit)) • SoC: \(AppTheme.fmtTemp(s.socAvgC, fahrenheit: vm.fahrenheit))")
-                let f0 = s.fans.count > 0 ? s.fans[0].rpm : 0
-                let f1 = s.fans.count > 1 ? s.fans[1].rpm : 0
-                Text(String(format: "Fans: L %.0f / R %.0f RPM", f0, f1))
+                if s.fans.isEmpty {
+                    Text("Cooling: Fanless")
+                } else if s.fans.count == 1 {
+                    Text(String(format: "Fan: %.0f RPM", s.fans[0].rpm))
+                } else {
+                    Text(String(format: "Fans: L %.0f / R %.0f RPM", s.fans[0].rpm, s.fans[1].rpm))
+                }
                 Text(String(format: "Power: %.1f W • Mem %.1f/%.0f GB", s.power.systemWatts, s.memory.usedGB, s.memory.totalGB))
                 Divider()
             } else {

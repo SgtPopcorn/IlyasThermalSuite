@@ -132,7 +132,7 @@ final class StatsEngine: @unchecked Sendable {
         for r in sensors {
             let k = r.def.key
             let c = r.celsius
-            if k.hasPrefix("Tp") {
+            if (r.def.category == .cpuPCore || r.def.category == .cpuECore) && k != "TCMb" && k != "TCMz" {
                 cpuSum += c; cpuCnt += 1
                 if c > cpuPeak { cpuPeak = c }
             } else if k == "TCMz" {
@@ -144,7 +144,7 @@ final class StatsEngine: @unchecked Sendable {
                 if c > gpuPeak { gpuPeak = c }
             } else if r.def.category == .socAne {
                 socSum += c; socCnt += 1
-            } else if k.hasPrefix("TH") || k == "HID_NAND" {
+            } else if k.hasPrefix("TH") || k.hasPrefix("HID") && r.def.category == .memorySsd {
                 ssdSum += c; ssdCnt += 1
             } else if r.def.category == .battery {
                 batSum += c; batCnt += 1

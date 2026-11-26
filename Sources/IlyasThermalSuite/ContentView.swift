@@ -111,24 +111,39 @@ struct ContentView: View {
             }
 
             CardContainer {
-                let f0 = s?.fans.first?.rpm ?? 0
-                let f1 = (s?.fans.count ?? 0) > 1 ? s!.fans[1].rpm : 0
-                let p0 = s?.fans.first?.percent ?? 0
-                let p1 = (s?.fans.count ?? 0) > 1 ? s!.fans[1].percent : 0
-                let maxF = max(f0, f1)
+                let fans = s?.fans ?? []
+                let f0 = fans.count > 0 ? fans[0].rpm : 0
+                let f1 = fans.count > 1 ? fans[1].rpm : 0
+                let p0 = fans.count > 0 ? fans[0].percent : 0
+                let p1 = fans.count > 1 ? fans[1].percent : 0
+                let maxF = fans.map(\.rpm).max() ?? 0
+                let avgF = fans.isEmpty ? 0 : fans.map(\.rpm).reduce(0, +) / Double(fans.count)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("COOLING FANS").font(.system(size: 10.5, weight: .bold)).foregroundStyle(AppTheme.textSecondary)
-                    Text(maxF < 50 ? "0 RPM" : String(format: "%.0f RPM", (f0 + f1) / 2.0))
+                    Text(fans.isEmpty ? "Fanless" : (maxF < 50 ? "0 RPM" : String(format: "%.0f RPM", avgF)))
                         .font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
-                        .foregroundStyle(maxF < 50 ? AppTheme.green : (maxF > 3000 ? AppTheme.orange : AppTheme.cyan))
-                    Text(String(format: "Left: %.0f RPM (%.0f%%) • Right: %.0f RPM (%.0f%%)", f0, p0, f1, p1))
-                        .font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary)
-                    VStack(spacing: 5) {
-                        ProgressView(value: p0, total: 100).tint(AppTheme.cyan)
-                        ProgressView(value: p1, total: 100).tint(AppTheme.purple)
-                    }.frame(height: 24)
-                    Text(maxF < 50 ? "Zero-RPM passive cooling active" : String(format: "Active cooling • Peak %.0f RPM", maxF))
-                        .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AppTheme.textMuted)
+                        .foregroundStyle(fans.isEmpty || maxF < 50 ? AppTheme.green : (maxF > 3000 ? AppTheme.orange : AppTheme.cyan))
+                    if fans.isEmpty {
+                        Text("No internal cooling fans").font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary)
+                        Spacer().frame(height: 24)
+                        Text("Passive chassis dissipation").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AppTheme.textMuted)
+                    } else if fans.count == 1 {
+                        Text(String(format: "Fan 1: %.0f RPM (%.0f%%)", f0, p0)).font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary)
+                        VStack(spacing: 5) {
+                            ProgressView(value: p0, total: 100).tint(AppTheme.cyan)
+                        }.frame(height: 24)
+                        Text(maxF < 50 ? "Zero-RPM passive cooling active" : String(format: "Active cooling • %.0f RPM", maxF))
+                            .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AppTheme.textMuted)
+                    } else {
+                        Text(String(format: "Left: %.0f RPM (%.0f%%) • Right: %.0f RPM (%.0f%%)", f0, p0, f1, p1))
+                            .font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary)
+                        VStack(spacing: 5) {
+                            ProgressView(value: p0, total: 100).tint(AppTheme.cyan)
+                            ProgressView(value: p1, total: 100).tint(AppTheme.purple)
+                        }.frame(height: 24)
+                        Text(maxF < 50 ? "Zero-RPM passive cooling active" : String(format: "Active cooling • Peak %.0f RPM", maxF))
+                            .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AppTheme.textMuted)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -184,7 +199,7 @@ struct ContentView: View {
 
             CardContainer {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("M1 PRO CORES (2E + 8P)")
+                    Text("\(vm.machineInfo.chipName.uppercased()) CORES (\(vm.machineInfo.effCores)E + \(vm.machineInfo.perfCores)P)")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(AppTheme.textSecondary)
                     CoreClusterView(cores: vm.latest?.cpu.cores ?? [], fahrenheit: vm.fahrenheit)
