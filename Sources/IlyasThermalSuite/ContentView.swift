@@ -24,10 +24,11 @@ struct ContentView: View {
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(AppTheme.textPrimary)
 
-            Text(String(format: "%@ • %d-Core (%dP/%dE) • %.0f GB",
-                        vm.machineInfo.chipName, vm.machineInfo.totalCores,
-                        vm.machineInfo.perfCores, vm.machineInfo.effCores,
-                        vm.machineInfo.totalMemoryGB))
+            let coreSummary = vm.machineInfo.isAppleSilicon
+                ? "\(vm.machineInfo.totalCores)-Core (\(vm.machineInfo.perfCores)P/\(vm.machineInfo.effCores)E)"
+                : "\(vm.machineInfo.physicalCores)C / \(vm.machineInfo.totalCores)T"
+            Text(String(format: "%@ • %@ • %.0f GB",
+                        vm.machineInfo.chipName, coreSummary, vm.machineInfo.totalMemoryGB))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(AppTheme.textSecondary)
                 .padding(.horizontal, 10)
@@ -199,7 +200,10 @@ struct ContentView: View {
 
             CardContainer {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(vm.machineInfo.chipName.uppercased()) CORES (\(vm.machineInfo.effCores)E + \(vm.machineInfo.perfCores)P)")
+                    let coreHdr = vm.machineInfo.isAppleSilicon
+                        ? "\(vm.machineInfo.chipName.uppercased()) CORES (\(vm.machineInfo.effCores)E + \(vm.machineInfo.perfCores)P)"
+                        : "CPU THREADS (\(vm.machineInfo.physicalCores)C / \(vm.machineInfo.totalCores)T)"
+                    Text(coreHdr)
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(AppTheme.textSecondary)
                     CoreClusterView(cores: vm.latest?.cpu.cores ?? [], fahrenheit: vm.fahrenheit)

@@ -7,11 +7,11 @@ EXEC_NAME="IlyasThermalSuite"
 DEST_APP="/Applications/${APP_NAME}.app"
 BUILD_OUT="$ROOT/.build/app-bundle"
 
-echo "[1/5] Building native ARM64 release binary (Swift 6 + C/IOKit)..."
+echo "[1/5] Building Universal Binary (ARM64 + x86_64) release (Swift 6 + C/IOKit)..."
 cd "$ROOT"
-swift build -c release -Xcc -O3
+swift build -c release --arch arm64 --arch x86_64 -Xcc -O3
 
-BIN_PATH="$(swift build -c release --show-bin-path)/${EXEC_NAME}"
+BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/${EXEC_NAME}"
 echo "Binary: $BIN_PATH ($(du -h "$BIN_PATH" | cut -f1))"
 
 echo "[2/5] Running live hardware telemetry self-test..."
@@ -57,9 +57,9 @@ cat > "$APP_STAGE/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.1.0</string>
+    <string>2.2.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>

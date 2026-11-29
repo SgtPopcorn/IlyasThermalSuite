@@ -132,13 +132,15 @@ final class StatsEngine: @unchecked Sendable {
         for r in sensors {
             let k = r.def.key
             let c = r.celsius
-            if (r.def.category == .cpuPCore || r.def.category == .cpuECore) && k != "TCMb" && k != "TCMz" {
+            let isDieAgg = (k == "TCMb" || k == "TCMz" || k == "TC0D" || k == "TC0P" || k == "TC0E" || k == "TC0F" || k == "TC0H" || k == "TCXC" || k == "TCXc")
+            if (r.def.category == .cpuPCore || r.def.category == .cpuECore) && !isDieAgg {
                 cpuSum += c; cpuCnt += 1
                 if c > cpuPeak { cpuPeak = c }
-            } else if k == "TCMz" {
+            } else if k == "TCMz" || k == "TCXC" || k == "TCXc" {
                 if c > cpuPeak { cpuPeak = c }
-            } else if k == "TCMb" && cpuCnt == 0 {
+            } else if isDieAgg && cpuCnt == 0 {
                 cpuSum += c; cpuCnt += 1
+                if c > cpuPeak { cpuPeak = c }
             } else if r.def.category == .gpu {
                 gpuSum += c; gpuCnt += 1
                 if c > gpuPeak { gpuPeak = c }

@@ -22,8 +22,10 @@ final class HardwareSampler: @unchecked Sendable {
             modelName: model,
             chipName: chip,
             totalCores: Int(mi.total_cores),
+            physicalCores: Int(mi.physical_cores),
             perfCores: Int(mi.perf_cores),
             effCores: Int(mi.eff_cores),
+            isAppleSilicon: mi.is_apple_silicon,
             totalMemoryGB: mi.total_memory_gb
         )
 
@@ -32,6 +34,7 @@ final class HardwareSampler: @unchecked Sendable {
         defs.reserveCapacity(count)
         var pSlots: [Int] = []
         var eSlots: [Int] = []
+        let dieKeys: Set<String> = ["TCMb", "TCMz", "TC0D", "TC0P", "TC0E", "TC0F", "TC0H", "TCXC", "TCXc"]
 
         for i in 0..<count {
             var d = cs_get_sensor_desc(ctx, Int32(i))
@@ -52,7 +55,7 @@ final class HardwareSampler: @unchecked Sendable {
             }
             let src = key.hasPrefix("HID") ? "HID" : "SMC"
             defs.append(SensorDef(key: key, name: name, category: cat, source: src))
-            if cat == .cpuPCore && key != "TCMb" && key != "TCMz" {
+            if cat == .cpuPCore && !dieKeys.contains(key) {
                 pSlots.append(i)
             } else if cat == .cpuECore {
                 eSlots.append(i)
@@ -86,16 +89,21 @@ final class HardwareSampler: @unchecked Sendable {
 
         var cpuSum = 0.0
         var cpuCnt = 0
+        var dieSum = 0.0
+        var dieCnt = 0
         for i in 0..<sensorDefs.count where smcValid[i] {
             let val = smcTemps[i]
             sensors.append(SensorReading(def: sensorDefs[i], celsius: val))
             let k = sensorDefs[i].key
-            if (sensorDefs[i].category == .cpuPCore || sensorDefs[i].category == .cpuECore) && k != "TCMb" && k != "TCMz" {
-                cpuSum += val
-                cpuCnt += 1
+            if sensorDefs[i].category == .cpuPCore || sensorDefs[i].category == .cpuECore {
+                if k == "TCMb" || k == "TCMz" || k == "TC0D" || k == "TC0P" || k == "TC0E" || k == "TC0F" || k == "TC0H" || k == "TCXC" || k == "TCXc" {
+                    dieSum += val; dieCnt += 1
+                } else {
+                    cpuSum += val; cpuCnt += 1
+                }
             }
         }
-        let fallbackCoreTemp = cpuCnt > 0 ? (cpuSum / Double(cpuCnt)) : 0.0
+        let fallbackCoreTemp = cpuCnt > 0 ? (cpuSum / Double(cpuCnt)) : (dieCnt > 0 ? dieSum / Double(dieCnt) : 0.0)
 
         let fanCount = Int(rawSample.fan_count)
         let rawFans = withUnsafePointer(to: rawSample.fans) {
@@ -127,12 +135,19 @@ final class HardwareSampler: @unchecked Sendable {
         }
         var cores: [CpuCoreSample] = []
         cores.reserveCapacity(nCores)
+        let threadsPerCore = max(1, nCores / max(1, machineInfo.physicalCores))
         for i in 0..<nCores {
-            let isP = i >= effCnt
-            let label = isP ? "P\(i - effCnt + 1)" : "E\(i + 1)"
+            let isP = !machineInfo.isAppleSilicon || (i >= effCnt)
+            let label: String
+            if !machineInfo.isAppleSilicon {
+                label = threadsPerCore > 1 ? "T\(i + 1)" : "C\(i + 1)"
+            } else {
+                label = isP ? "P\(i - effCnt + 1)" : "E\(i + 1)"
+            }
             var tempC = fallbackCoreTemp
             if isP, !pCoreSlots.isEmpty {
-                let slot = pCoreSlots[(i - effCnt) % pCoreSlots.count]
+                let pIdx = machineInfo.isAppleSilicon ? (i - effCnt) : (i / threadsPerCore)
+                let slot = pCoreSlots[pIdx % pCoreSlots.count]
                 if smcValid[slot] { tempC = smcTemps[slot] }
             } else if !isP, !eCoreSlots.isEmpty {
                 let slot = eCoreSlots[i % eCoreSlots.count]

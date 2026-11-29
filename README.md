@@ -1,11 +1,13 @@
 # Ilya’s Thermal Suite
 
-A lightweight, native macOS hardware temperature and system statistics app built for **all Apple Silicon Macs (M1–M6, Air, Pro, Max, and Ultra)** using **Swift 6 + SwiftUI + C/IOKit** — with zero external dependencies and no root/sudo privileges required.
+A lightweight, native macOS hardware temperature and system statistics app built as a **Universal Binary (`arm64` + `x86_64`)** for **Apple Silicon (M1–M6, Air, Pro, Max, Ultra)** and **Intel Macs** using **Swift 6 + SwiftUI + C/IOKit** — with zero external dependencies and no root/sudo privileges required.
 
 ## Features
 
-- **Universal Apple Silicon Sensor Discovery (`CSensors`)**:
-  - Dynamically enumerates `AppleSMC` (`#KEY`) at startup to discover all CPU P-core & E-core thermal diodes (`Tp*`), Die Avg/Hotspot (`TCMb`/`TCMz`), GPU clusters (`Tg*`), Neural Engine (`Te*`), SoC/Heatsinks (`Ts*`, `Th*`), LPDDR Memory (`Tm*`), NAND Flash SSD (`TH*`), Airflow/Palm Rests (`Ta*`, `Ts0P`/`1P`), and Battery cells (`TB*`).
+- **Universal Apple Silicon & Intel Sensor Discovery (`CSensors`)**:
+  - Dynamically enumerates `AppleSMC` (`#KEY`) at startup to discover:
+    - **Apple Silicon (M1–M6)**: CPU P-core & E-core diodes (`Tp*`), Die Avg/Hotspot (`TCMb`/`TCMz`), GPU clusters (`Tg*`), Neural Engine (`Te*`), SoC/Heatsinks (`Ts*`, `Th*`), LPDDR Memory (`Tm*`), NAND SSD (`TH*`), Airflow/Palm Rests (`Ta*`, `Ts0P`/`1P`), and Battery cells (`TB*`).
+    - **Intel Macs (`x86_64`)**: Per-core CPU temperatures (`TC0C..TCzC`), CPU Die/Proximity/PECI (`TC0D`, `TC0P`, `TC0E`, `TC0H`, `TCXC`), Intel/AMD GPU (`TG0D`, `TG0P`, `TG0H`, `TG1D`), PCH/Northbridge (`TN0D`, `TN0P`), Memory (`TM*`), Storage (`TH*`), Ambient (`TA*`), and Intel SMC power rails (`PCPC`, `PCPG`, `PCPD`, `PSTR`, `PDTR`) with `sp78`/`sp87`/`sp96`/`spb4`/`fpe2` decoding.
   - Automatic `IOHIDEventSystemClient` fallback if a future chip does not expose `Tp*` via SMC.
 - **Real-Time Statistics**:
   - Tracks **Current**, **Min**, **Mean**, **Max**, **P95**, **Std Dev (σ)**, and **Trend (°/min)** with a 600-sample circular history buffer.
@@ -27,7 +29,7 @@ chmod +x build.sh
 ./build.sh
 ```
 
-This compiles the optimized `arm64` release binary, runs `--self-test` against live hardware sensors, generates the `.icns` icon, and installs `/Applications/Ilya’s Thermal Suite.app`.
+This compiles the optimized Universal Binary (`arm64` + `x86_64`), runs `--self-test` against live hardware sensors, generates the `.icns` icon, and installs `/Applications/Ilya’s Thermal Suite.app`.
 
 ## CLI Self-Test
 

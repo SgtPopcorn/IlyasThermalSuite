@@ -163,9 +163,15 @@ static double read_smc_meta(cs_context_t *ctx, const smc_key_meta_t *meta) {
         return (double)out.bytes[0];
     } else if (t == 0x75693136U && meta->dataSize >= 2) {
         return (double)(((uint16_t)out.bytes[0] << 8) | (uint16_t)out.bytes[1]);
-    } else if (t == 0x73703738U && meta->dataSize >= 2) {
+    } else if (t == 0x73703738U && meta->dataSize >= 2) { // sp78
         return (double)(int16_t)(((uint16_t)out.bytes[0] << 8) | (uint16_t)out.bytes[1]) / 256.0;
-    } else if (t == 0x66706532U && meta->dataSize >= 2) {
+    } else if (t == 0x73703837U && meta->dataSize >= 2) { // sp87
+        return (double)(int16_t)(((uint16_t)out.bytes[0] << 8) | (uint16_t)out.bytes[1]) / 128.0;
+    } else if (t == 0x73703936U && meta->dataSize >= 2) { // sp96
+        return (double)(int16_t)(((uint16_t)out.bytes[0] << 8) | (uint16_t)out.bytes[1]) / 64.0;
+    } else if (t == 0x73706234U && meta->dataSize >= 2) { // spb4
+        return (double)(int16_t)(((uint16_t)out.bytes[0] << 8) | (uint16_t)out.bytes[1]) / 16.0;
+    } else if (t == 0x66706532U && meta->dataSize >= 2) { // fpe2
         return (double)(((uint16_t)out.bytes[0] << 8) | (uint16_t)out.bytes[1]) / 4.0;
     }
     return NAN;
@@ -200,18 +206,25 @@ static void classify_and_add_smc_key(
     cs_context_t *ctx, const char *key, smc_key_meta_t m,
     int32_t *tg_cnt, int32_t *te_cnt, int32_t *ts_cnt, int32_t *th_cnt, int32_t *tm_cnt, int32_t *thd_cnt, int32_t *tb_cnt
 ) {
-    if (strcmp(key, "TCMb") == 0) {
+    if (strcmp(key, "TCMb") == 0 || strcmp(key, "TC0D") == 0) {
         add_smc_sensor(ctx, key, "CPU Die Average", CS_CAT_CPU_P, true, m);
-    } else if (strcmp(key, "TCMz") == 0) {
+    } else if (strcmp(key, "TCMz") == 0 || strcmp(key, "TCXC") == 0 || strcmp(key, "TCXc") == 0) {
         add_smc_sensor(ctx, key, "CPU Die Hotspot", CS_CAT_CPU_P, true, m);
-    } else if (key[1] == 'g' && *tg_cnt < 10 && (is_gpu_pair_suffix(key[3]) || *tg_cnt < 4)) {
-        char nm[40]; snprintf(nm, sizeof(nm), "GPU Sensor %d", *tg_cnt + 1);
+    } else if (strcmp(key, "TC0P") == 0) {
+        add_smc_sensor(ctx, key, "CPU Proximity", CS_CAT_CPU_P, true, m);
+    } else if (strcmp(key, "TC0E") == 0 || strcmp(key, "TC0F") == 0 || strcmp(key, "TC0H") == 0) {
+        add_smc_sensor(ctx, key, strcmp(key, "TC0H") == 0 ? "CPU Heatsink" : "CPU PECI Die", CS_CAT_CPU_P, true, m);
+    } else if ((key[1] == 'g' || key[1] == 'G') && *tg_cnt < 10 &&
+               (is_gpu_pair_suffix(key[3]) || key[3] == 'D' || key[3] == 'P' || key[3] == 'H' || key[3] == 'T' || *tg_cnt < 4)) {
+        char nm[40]; snprintf(nm, sizeof(nm), "GPU Sensor %d (%s)", *tg_cnt + 1, key);
         add_smc_sensor(ctx, key, nm, CS_CAT_GPU, *tg_cnt < 4, m);
         (*tg_cnt)++;
     } else if (key[1] == 'e' && (key[3] == '1' || key[3] == '2' || key[3] == '5' || key[3] == '6') && *te_cnt < 4) {
         char nm[40]; snprintf(nm, sizeof(nm), *te_cnt == 0 ? "Neural Engine / Media" : "Neural Engine %d", *te_cnt + 1);
         add_smc_sensor(ctx, key, nm, CS_CAT_SOC_ANE, false, m);
         (*te_cnt)++;
+    } else if (strcmp(key, "TN0D") == 0 || strcmp(key, "TN0P") == 0) {
+        add_smc_sensor(ctx, key, strcmp(key, "TN0D") == 0 ? "PCH / Northbridge Die" : "PCH Proximity", CS_CAT_SOC_ANE, true, m);
     } else if (strcmp(key, "Ts0P") == 0) {
         add_smc_sensor(ctx, key, "Palm Rest Left", CS_CAT_BOARD, false, m);
     } else if (strcmp(key, "Ts1P") == 0) {
@@ -220,26 +233,26 @@ static void classify_and_add_smc_key(
         char nm[40]; snprintf(nm, sizeof(nm), "SoC Package %d", *ts_cnt + 1);
         add_smc_sensor(ctx, key, nm, CS_CAT_SOC_ANE, *ts_cnt == 0, m);
         (*ts_cnt)++;
-    } else if (key[1] == 'h' && (key[3] == '1' || key[3] == '2' || key[3] == '5' || key[3] == '9') && *th_cnt < 4) {
-        char nm[40]; snprintf(nm, sizeof(nm), "SoC Heatsink %d", *th_cnt + 1);
+    } else if (key[1] == 'h' && (key[3] == '1' || key[3] == '2' || key[3] == '5' || key[3] == '9' || key[3] == 'H') && *th_cnt < 4) {
+        char nm[40]; snprintf(nm, sizeof(nm), "Heatsink %d", *th_cnt + 1);
         add_smc_sensor(ctx, key, nm, CS_CAT_SOC_ANE, false, m);
         (*th_cnt)++;
-    } else if (key[1] == 'm' && (key[3] == '1' || key[3] == '5' || key[3] == '9') && *tm_cnt < 4) {
-        char nm[40]; snprintf(nm, sizeof(nm), "Unified Memory %d", *tm_cnt + 1);
+    } else if ((key[1] == 'm' || key[1] == 'M') && (key[3] == '1' || key[3] == '5' || key[3] == '9' || key[3] == 'P' || key[3] == 'S') && *tm_cnt < 4) {
+        char nm[40]; snprintf(nm, sizeof(nm), "Memory %d (%s)", *tm_cnt + 1, key);
         add_smc_sensor(ctx, key, nm, CS_CAT_MEM_SSD, false, m);
         (*tm_cnt)++;
     } else if (key[1] == 'H' && *thd_cnt < 6) {
-        char nm[40]; snprintf(nm, sizeof(nm), "NAND Flash SSD %d", *thd_cnt + 1);
+        char nm[40]; snprintf(nm, sizeof(nm), "Storage / SSD %d", *thd_cnt + 1);
         add_smc_sensor(ctx, key, nm, CS_CAT_MEM_SSD, false, m);
         (*thd_cnt)++;
-    } else if (strcmp(key, "TaLT") == 0) {
-        add_smc_sensor(ctx, key, "Airflow Left", CS_CAT_BOARD, false, m);
-    } else if (strcmp(key, "TaRT") == 0) {
+    } else if (strcmp(key, "TaLT") == 0 || strcmp(key, "TA0P") == 0 || strcmp(key, "Ta0P") == 0) {
+        add_smc_sensor(ctx, key, strcmp(key, "TaLT") == 0 ? "Airflow Left" : "Ambient / Airflow", CS_CAT_BOARD, false, m);
+    } else if (strcmp(key, "TaRT") == 0 || strcmp(key, "TA1P") == 0) {
         add_smc_sensor(ctx, key, "Airflow Right", CS_CAT_BOARD, false, m);
     } else if (strcmp(key, "TW0P") == 0) {
         add_smc_sensor(ctx, key, "Wireless / Airport", CS_CAT_BOARD, false, m);
-    } else if (strcmp(key, "TCHP") == 0) {
-        add_smc_sensor(ctx, key, "Charging / PMU", CS_CAT_BOARD, false, m);
+    } else if (strcmp(key, "TCHP") == 0 || (!ctx->machine.is_apple_silicon && strcmp(key, "Tp0P") == 0)) {
+        add_smc_sensor(ctx, key, "Charging / Power Supply", CS_CAT_BOARD, false, m);
     } else if (key[1] == 'B' && key[3] == 'T' && *tb_cnt < 4) {
         char nm[40]; snprintf(nm, sizeof(nm), "Battery Cell %d", *tb_cnt);
         add_smc_sensor(ctx, key, nm, CS_CAT_BATTERY, false, m);
@@ -280,12 +293,17 @@ static void discover_smc_sensors(cs_context_t *ctx, int32_t *tp_found) {
         double v = read_smc_meta(ctx, &m);
         if (isnan(v) || v < 5.0 || v > 130.0) continue;
 
-        if (key[1] == 'p') {
+        if (ctx->machine.is_apple_silicon && key[1] == 'p') {
             if (is_core_avg_suffix(key[3]) && tp_cnt < 48) {
                 memcpy(tp_keys[tp_cnt], key, 5); tp_meta[tp_cnt++] = m;
             }
             if (tp_all_cnt < 48) {
                 memcpy(tp_all[tp_all_cnt], key, 5); tp_all_meta[tp_all_cnt++] = m;
+            }
+        } else if (!ctx->machine.is_apple_silicon && key[1] == 'C' && (key[3] == 'C' || key[3] == 'c') &&
+                   ((key[2] >= '0' && key[2] <= '9') || (key[2] >= 'a' && key[2] <= 'f') || (key[2] >= 'A' && key[2] <= 'F'))) {
+            if (tp_cnt < 48) {
+                memcpy(tp_keys[tp_cnt], key, 5); tp_meta[tp_cnt++] = m;
             }
         } else {
             classify_and_add_smc_key(ctx, key, m, &tg_cnt, &te_cnt, &ts_cnt, &th_cnt, &tm_cnt, &thd_cnt, &tb_cnt);
@@ -297,11 +315,18 @@ static void discover_smc_sensors(cs_context_t *ctx, int32_t *tp_found) {
     for (int32_t i = 0; i < use_cnt; i++) {
         const char *k = tp_cnt > 0 ? tp_keys[i] : tp_all[i];
         smc_key_meta_t m = tp_cnt > 0 ? tp_meta[i] : tp_all_meta[i];
-        bool is_p = (i < ctx->machine.perf_cores);
+        bool is_p = !ctx->machine.is_apple_silicon || (i < ctx->machine.perf_cores);
         char nm[40];
-        if (is_p) snprintf(nm, sizeof(nm), "CPU P-Core %d", i + 1);
+        if (!ctx->machine.is_apple_silicon) snprintf(nm, sizeof(nm), "CPU Core %d", i + 1);
+        else if (is_p) snprintf(nm, sizeof(nm), "CPU P-Core %d", i + 1);
         else snprintf(nm, sizeof(nm), "CPU E-Core %d", i - ctx->machine.perf_cores + 1);
         add_smc_sensor(ctx, k, nm, is_p ? CS_CAT_CPU_P : CS_CAT_CPU_E, true, m);
+    }
+    if (!ctx->machine.is_apple_silicon && *tp_found == 0) {
+        // Intel single-die fallback if TC0D/TC0P/TC0E/TCXC were found
+        for (int32_t i = 0; i < ctx->sensor_count; i++) {
+            if (ctx->sensors[i].desc.category == CS_CAT_CPU_P) { *tp_found = 1; break; }
+        }
     }
 }
 
@@ -377,15 +402,28 @@ static smc_key_meta_t fetch_first_valid(cs_context_t *ctx, const char *const *ca
 cs_context_t *cs_create(void) {
     cs_context_t *ctx = (cs_context_t *)calloc(1, sizeof(cs_context_t));
     if (!ctx) return NULL;
-    read_sysctl_str("hw.model", ctx->machine.model_name, sizeof(ctx->machine.model_name), "AppleSiliconMac");
-    read_sysctl_str("machdep.cpu.brand_string", ctx->machine.chip_name, sizeof(ctx->machine.chip_name), "Apple Silicon");
+    read_sysctl_str("hw.model", ctx->machine.model_name, sizeof(ctx->machine.model_name), "Mac");
+    read_sysctl_str("machdep.cpu.brand_string", ctx->machine.chip_name, sizeof(ctx->machine.chip_name), "Apple Mac");
     ctx->machine.total_cores = (int32_t)read_sysctl_int64("hw.ncpu", 8);
-    ctx->machine.perf_cores = (int32_t)read_sysctl_int64("hw.perflevel0.physicalcpu", ctx->machine.total_cores);
-    ctx->machine.eff_cores = (int32_t)read_sysctl_int64("hw.perflevel1.physicalcpu", 0);
+    ctx->machine.physical_cores = (int32_t)read_sysctl_int64("hw.physicalcpu", ctx->machine.total_cores);
+    int64_t p0 = read_sysctl_int64("hw.perflevel0.physicalcpu", -1);
+    int64_t p1 = read_sysctl_int64("hw.perflevel1.physicalcpu", -1);
+#if defined(__arm64__) || defined(__aarch64__)
+    ctx->machine.is_apple_silicon = true;
+#else
+    ctx->machine.is_apple_silicon = (strstr(ctx->machine.chip_name, "Apple") != NULL);
+#endif
+    if (ctx->machine.is_apple_silicon && p0 > 0) {
+        ctx->machine.perf_cores = (int32_t)p0;
+        ctx->machine.eff_cores = p1 > 0 ? (int32_t)p1 : 0;
+    } else {
+        ctx->machine.perf_cores = ctx->machine.physical_cores;
+        ctx->machine.eff_cores = 0;
+    }
     int64_t mem = read_sysctl_int64("hw.memsize", 16LL * 1024 * 1024 * 1024);
     ctx->machine.total_memory_gb = (double)mem / (1024.0 * 1024.0 * 1024.0);
-    int64_t pg = read_sysctl_int64("hw.pagesize", 16384);
-    ctx->page_size = pg > 0 ? (uint64_t)pg : 16384ULL;
+    int64_t pg = read_sysctl_int64("hw.pagesize", 4096);
+    ctx->page_size = pg > 0 ? (uint64_t)pg : 4096ULL;
 
     int32_t tp_found = 0;
     discover_smc_sensors(ctx, &tp_found);
@@ -413,16 +451,16 @@ cs_context_t *cs_create(void) {
         ctx->fan_max[i] = isnan(mx) ? 4500.0 : mx;
     }
 
-    const char *sys_cands[] = {"PSTR", "PDTR", "PC0R"};
-    const char *cpu_cands[] = {"PHPC", "PCPC", "PCPR"};
-    const char *soc_cands[] = {"PHPS", "PPSC"};
-    const char *mem_cands[] = {"PHPM", "PPMC"};
-    const char *dc_cands[]  = {"PDTR", "PBAT"};
-    ctx->pwr_meta[0] = fetch_first_valid(ctx, sys_cands, 3);
-    ctx->pwr_meta[1] = fetch_first_valid(ctx, cpu_cands, 3);
-    ctx->pwr_meta[2] = fetch_first_valid(ctx, soc_cands, 2);
-    ctx->pwr_meta[3] = fetch_first_valid(ctx, mem_cands, 2);
-    ctx->pwr_meta[4] = fetch_first_valid(ctx, dc_cands, 2);
+    const char *sys_cands[] = {"PSTR", "PDTR", "PC0R", "PB0R"};
+    const char *cpu_cands[] = {"PHPC", "PCPC", "PC0C", "PCPR"};
+    const char *soc_cands[] = {"PHPS", "PCPG", "PGTR", "PPSC"};
+    const char *mem_cands[] = {"PHPM", "PCPD", "PMTR", "PPMC"};
+    const char *dc_cands[]  = {"PDTR", "PBAT", "PPBR"};
+    ctx->pwr_meta[0] = fetch_first_valid(ctx, sys_cands, 4);
+    ctx->pwr_meta[1] = fetch_first_valid(ctx, cpu_cands, 4);
+    ctx->pwr_meta[2] = fetch_first_valid(ctx, soc_cands, 4);
+    ctx->pwr_meta[3] = fetch_first_valid(ctx, mem_cands, 4);
+    ctx->pwr_meta[4] = fetch_first_valid(ctx, dc_cands, 3);
 
     CFMutableDictionaryRef bat_match = IOServiceMatching("AppleSmartBattery");
     if (bat_match) ctx->battery_svc = IOServiceGetMatchingService(kIOMainPortDefault, bat_match);

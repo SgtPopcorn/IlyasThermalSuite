@@ -31,8 +31,10 @@ typedef struct {
 
 typedef struct {
     int32_t total_cores;
+    int32_t physical_cores;
     int32_t perf_cores;
     int32_t eff_cores;
+    bool is_apple_silicon;
     double total_memory_gb;
     char model_name[64];
     char chip_name[64];

@@ -175,8 +175,10 @@ struct MachineInfo: Sendable {
     let modelName: String
     let chipName: String
     let totalCores: Int
+    let physicalCores: Int
     let perfCores: Int
     let effCores: Int
+    let isAppleSilicon: Bool
     let totalMemoryGB: Double
 }
 
